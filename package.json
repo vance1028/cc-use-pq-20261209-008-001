@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test",
     "build": "node scripts/check.mjs",
-    "acceptance": "node scripts/acceptance.mjs"
+    "acceptance": "node scripts/acceptance.mjs",
+    "correction-demo": "node scripts/correction-demo.mjs"
   }
 }

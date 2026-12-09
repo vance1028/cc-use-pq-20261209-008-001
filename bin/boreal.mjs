@@ -39,25 +39,102 @@ function json(path, limit = jsonLimit) {
 }
 
 const commands = new Map([
-  ['catalog', { syntax: 'catalog <目录文件>', run: (api, file) => api.registerCatalog(json(file)) }],
-  ['open', { syntax: 'open <案件> <配置文件>', run: (api, name, file) => api.open(name, json(file)) }],
-  ['admit', { syntax: 'admit <案件> <追踪分片>', run: (api, name, file) =>
-    api.admit(name, boundedFile(file, maxPacketBytes)) }],
-  ['inspect', { syntax: 'inspect <案件>', run: (api, name) => api.inspect(name) }],
-  ['at', { syntax: 'at <案件> <序号>', run: (api, name, seq) => {
-    requireEvidence(/^[1-9][0-9]{0,9}$/.test(seq), 'usage', '序号必须是正十进制整数');
-    return api.at(name, Number(seq));
-  } }],
-  ['seal', { syntax: 'seal <案件>', run: (api, name) => api.seal(name) }],
-  ['verify', { syntax: 'verify <案件>', run: (api, name) => api.verify(name) }],
-  ['bundle', { syntax: 'bundle <案件>', run: (api, name) => api.bundle(name) }],
-  ['compare', { syntax: 'compare <基准案件> <候选案件>', run: (api, left, right) => api.compare(left, right) }],
-  ['release', { syntax: 'release <版本>', run: (api, release) => api.release(release) }]
+  ['catalog', {
+    syntax: 'catalog <目录文件>', min: 1, max: 1,
+    run: (api, [file]) => api.registerCatalog(json(file))
+  }],
+  ['open', {
+    syntax: 'open <案件> <配置文件>', min: 2, max: 2,
+    run: (api, [name, file]) => api.open(name, json(file))
+  }],
+  ['admit', {
+    syntax: 'admit <案件> <追踪分片>', min: 2, max: 2,
+    run: (api, [name, file]) => api.admit(name, boundedFile(file, maxPacketBytes))
+  }],
+  ['inspect', {
+    syntax: 'inspect <案件> [anchored|original|current]', min: 1, max: 2,
+    run: (api, [name, scope = 'anchored']) => {
+      requireEvidence(['anchored', 'original', 'current'].includes(scope), 'usage',
+        'inspect 的范围必须是 anchored、original 或 current');
+      return api.inspect(name, scope);
+    }
+  }],
+  ['at', {
+    syntax: 'at <案件> <序号> [current|original]', min: 2, max: 3,
+    run: (api, [name, seq, scope = 'current']) => {
+      requireEvidence(/^[1-9][0-9]{0,9}$/.test(seq), 'usage', '序号必须是正十进制整数');
+      requireEvidence(['current', 'original'].includes(scope), 'usage',
+        'at 的证据范围必须是 current 或 original');
+      return api.at(name, Number(seq), scope);
+    }
+  }],
+  ['seal', {
+    syntax: 'seal <案件>', min: 1, max: 1,
+    run: (api, [name]) => api.seal(name)
+  }],
+  ['verify', {
+    syntax: 'verify <案件>', min: 1, max: 1,
+    run: (api, [name]) => api.verify(name)
+  }],
+  ['bundle', {
+    syntax: 'bundle <案件>', min: 1, max: 1,
+    run: (api, [name]) => api.bundle(name)
+  }],
+  ['compare', {
+    syntax: 'compare <基准案件> <候选案件>', min: 2, max: 2,
+    run: (api, [left, right]) => api.compare(left, right)
+  }],
+  ['release', {
+    syntax: 'release <版本>', min: 1, max: 1,
+    run: (api, [release]) => api.release(release)
+  }],
+  ['correct', {
+    syntax: 'correct <案件> <纠正分片>', min: 2, max: 2,
+    run: (api, [name, file]) => api.correct(name, boundedFile(file, maxPacketBytes))
+  }],
+  ['corrections', {
+    syntax: 'corrections <案件>', min: 1, max: 1,
+    run: (api, [name]) => api.corrections(name)
+  }],
+  ['lineage', {
+    syntax: 'lineage <案件>', min: 1, max: 1,
+    run: (api, [name]) => api.lineage(name)
+  }],
+  ['current', {
+    syntax: 'current <案件>', min: 1, max: 1,
+    run: (api, [name]) => api.current(name)
+  }],
+  ['complete-correction', {
+    syntax: 'complete-correction <案件> [纠正单ID]', min: 1, max: 2,
+    run: (api, [name, correctionId = null]) => api.completeCorrection(name, correctionId)
+  }]
+]);
+
+// 便于发布人员和既有脚本使用的命令别名；语义与主命令完全一致。
+const aliases = new Map([
+  ['correction', 'correct'],
+  ['amend', 'correct'],
+  ['amend-correction', 'correct'],
+  ['revise', 'correct'],
+  ['correct-packet', 'correct'],
+  ['submit-correction', 'correct'],
+  ['correction-list', 'corrections'],
+  ['correction-history', 'corrections'],
+  ['list-corrections', 'corrections'],
+  ['history', 'corrections'],
+  ['trace-lineage', 'lineage'],
+  ['correction-lineage', 'lineage'],
+  ['provenance', 'lineage'],
+  ['current-report', 'current'],
+  ['current-verdict', 'current'],
+  ['finalize-correction', 'complete-correction'],
+  ['apply-correction', 'complete-correction']
 ]);
 
 function usage() {
-  return ['用法', '  node bin/boreal.mjs check-bundle <档案文件> <封存摘要>', ...[...commands.values()].map(command =>
-    `  node bin/boreal.mjs --db <数据库> ${command.syntax}`)].join('\n');
+  return ['用法', '  node bin/boreal.mjs check-bundle <档案文件> <封存摘要>',
+    ...[...commands.values()].map(command =>
+      `  node bin/boreal.mjs --db <数据库> ${command.syntax}`)].join('\n');
 }
 
 function run(args) {
@@ -70,13 +147,22 @@ function run(args) {
     console.log(JSON.stringify(verifyPortable(json(args[1], bundleFileLimit), args[2]), null, 2));
     return;
   }
-  const [flag, path, name, ...argumentsList] = args;
-  const command = commands.get(name);
-  requireEvidence(flag === '--db' && path && command && command.run.length === argumentsList.length + 1,
+  const [flag, path, commandName, ...argumentsList] = args;
+  let command = commands.get(commandName);
+  if (!command && aliases.has(commandName)) {
+    command = commands.get(aliases.get(commandName));
+  }
+  // 名词形式 correction 按参数个数消歧：correction <案件> 查看台账，
+  // correction <案件> <纠正分片> 与 correct 一样提交纠正。
+  if (commandName === 'correction' && argumentsList.length === 1) {
+    command = commands.get('corrections');
+  }
+  requireEvidence(flag === '--db' && path && command, 'usage', usage());
+  requireEvidence(argumentsList.length >= command.min && argumentsList.length <= command.max,
     'usage', usage());
   const store = new CaseStore(path);
   try {
-    console.log(JSON.stringify(command.run(new Casebook(store), ...argumentsList), null, 2));
+    console.log(JSON.stringify(command.run(new Casebook(store), argumentsList), null, 2));
   } finally {
     store.close();
   }
